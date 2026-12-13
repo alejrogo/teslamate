@@ -16,7 +16,7 @@ defmodule TeslaMateWeb.SignInLive.Index do
       error: nil,
       signing_in: false,
       changeset: Auth.change_tokens(),
-      token: System.get_env("TOKEN", ""),
+      fleet_mode?: TeslaApi.Middleware.FleetAuth.token() != nil,
       provider: System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com")
     }
 

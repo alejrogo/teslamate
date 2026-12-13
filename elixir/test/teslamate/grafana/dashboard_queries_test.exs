@@ -134,19 +134,65 @@ defmodule TeslaMate.Grafana.DashboardQueriesTest do
     refute normalize(numeric_chain) =~ @uncast_smallint_product
   end
 
+  test "textbox dashboard variables are quoted with sqlstring in SQL" do
+    offenders =
+      dashboard_files()
+      |> Enum.flat_map(&unquoted_textbox_interpolations/1)
+
+    assert offenders == []
+  end
+
+  test "detector flags an unquoted textbox interpolation" do
+    dashboard = %{
+      "templating" => %{"list" => [%{"name" => "location", "type" => "textbox"}]},
+      "panels" => [%{"rawSql" => "SELECT 1 WHERE address ILIKE '%$location%'"}]
+    }
+
+    assert unquoted_textbox_interpolations({"charges.json", dashboard}) != []
+  end
+
   defp dashboard_directory_queries do
+    dashboard_files()
+    |> Enum.flat_map(fn {path, dashboard} ->
+      dashboard
+      |> collect_queries()
+      |> Enum.map(&{path, &1})
+    end)
+  end
+
+  defp dashboard_files do
     @dashboard_directory
     |> Path.join("**/*.json")
     |> Path.wildcard()
-    |> Enum.flat_map(&dashboard_queries/1)
+    |> Enum.map(fn path -> {path, path |> File.read!() |> Jason.decode!()} end)
   end
 
-  defp dashboard_queries(path) do
-    path
-    |> File.read!()
-    |> Jason.decode!()
+  defp unquoted_textbox_interpolations({path, dashboard}) do
+    names =
+      dashboard
+      |> get_in(["templating", "list"])
+      |> List.wrap()
+      |> Enum.filter(&(Map.get(&1, "type") == "textbox"))
+      |> Enum.map(& &1["name"])
+      |> Enum.reject(&is_nil/1)
+
+    dashboard
     |> collect_queries()
-    |> Enum.map(&{path, &1})
+    |> Enum.flat_map(fn query ->
+      Enum.flat_map(names, fn name ->
+        if unquoted_textbox?(query, name), do: ["#{path}: $#{name}"], else: []
+      end)
+    end)
+  end
+
+  defp unquoted_textbox?(query, name) do
+    leftover = String.replace(query, "${#{name}:sqlstring}", "")
+    escaped = Regex.escape(name)
+
+    Regex.match?(~r/(?<![{\w])\$#{escaped}(?![\w:])/, leftover) or
+      String.contains?(leftover, "${#{name}}") or
+      String.contains?(leftover, "'%$#{name}%'") or
+      String.contains?(leftover, "'$#{name}'")
   end
 
   defp collect_queries(%{} = value) do
