@@ -69,6 +69,19 @@ defmodule TeslaMateWeb.SignInLiveTest do
     eventually(fn -> assert render(view) =~ "Sign in failed, see the logs for details" end)
   end
 
+  test "does not put the fleet TOKEN value in the sign-in page", %{conn: conn} do
+    previous = System.get_env("TOKEN")
+    System.put_env("TOKEN", "fleet-proxy-credential")
+
+    on_exit(fn ->
+      if previous, do: System.put_env("TOKEN", previous), else: System.delete_env("TOKEN")
+    end)
+
+    assert {:ok, _view, html} = live(conn, "/sign_in")
+    refute html =~ "fleet-proxy-credential"
+    assert html =~ "TOKEN environment variable"
+  end
+
   # A second sign-in would refresh with the refresh token the first one rotates out.
   @tag sign_in: {:held, :ok}
   test "ignores a submit while signing in", %{conn: conn, api: api} do
